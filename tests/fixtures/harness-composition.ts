@@ -63,14 +63,18 @@ function providerOverlay(): PatchOptions[] {
   return [{ insert: [{ id: 'autoresearch-test-model', name: modelPlugin }] }]
 }
 function standardAgentPlaneOverlay(): PatchOptions[] {
-  const hostIds = ['subagent-model-selection-settings', 'agent-preset-registry']
-  const hostRows = loadOverlayPatches('dsh-autoresearch-test', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-web-app/cordis.patch.yml')))
+  // cordis-host-runner registers the Host inspect providers that the standard preset's tool-cordis row waits for.
+  const hostIds = ['subagent-model-selection-settings', 'cordis-host-runner']
+  const webPatches = loadOverlayPatches('dsh-autoresearch-test', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-web-app/cordis.patch.yml')))
+  const hostRows = webPatches
     .flatMap(patch => patch.insert ?? [])
     .filter(row => hostIds.includes(row.id))
-  if (hostRows.length !== hostIds.length) throw new Error('shipped Web Host agent prerequisites are missing')
+  const registry = webPatches.filter(patch => patch.id === 'agent-preset-registry')
+  if (hostRows.length !== hostIds.length || registry.length !== 1) throw new Error('shipped Web Host agent prerequisites are missing')
   return [
     { id: 'tool-jobs', disabled: true },
     { insert: hostRows },
+    ...registry,
     ...loadOverlayPatches('dsh-autoresearch-test', shippedStandardPatch),
   ]
 }
@@ -159,7 +163,7 @@ export async function composeHarness(options: { autoresearch?: boolean; autorese
     await rm(root, { recursive: true, force: true }).catch(() => {})
     throw error
   }
-  if (options.autoresearch !== false && !ctx.get('tools')?.schemas().some(tool => tool.name === 'autoresearch')) {
+  if (options.autoresearch !== false && !ctx.get('tools')?.getAll().some(tool => tool.name === 'autoresearch')) {
     const entry = [...ctx.loader.entries()].find(row => row.options.id === 'autoresearch')
     let reason = 'autoresearch did not activate'
     if (entry?.fiber) {

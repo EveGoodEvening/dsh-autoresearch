@@ -23,8 +23,8 @@ const manifest: Manifest = probe
   ? { ...installed, engines: probe.declaredEngines, peerDependencies: probe.declaredPeerDependencies }
   : installed
 
-const accepted = ['0.2.2-rc.1', '0.2.2-rc.9', '0.2.2']
-const rejected = ['0.2.1-rc.5', '0.2.1', '0.2.2-alpha.2', '0.2.2-rc.0', '0.2.3-alpha.1', '0.2.3']
+const accepted = ['0.3.0-rc.3', '0.3.0-rc.9', '0.3.0']
+const rejected = ['0.2.2-rc.1', '0.2.2', '0.2.3-alpha.2', '0.3.0-alpha.1', '0.3.0-rc.2', '0.3.1-alpha.1', '0.3.1-rc.1', '0.3.1']
 const isDsh = (name: string) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')
 
 describe('DSH plugin compatibility gate', () => {

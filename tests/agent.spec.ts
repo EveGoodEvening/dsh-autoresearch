@@ -94,11 +94,11 @@ function fixture(): HarnessFixture {
       return ownerCleanup
     },
   } as unknown as Context
-  const parent = { id: parentSession.header.id, options: { provider: 'parent-provider', model: 'parent-model', maxTokens: 777, subagentDepth: 2 }, session: parentSession, ctx: parentCtx } as unknown as Agent
+  const parent = { id: parentSession.header.id, options: { provider: 'parent-provider', model: 'parent-model', maxTokens: 777, subagentDepth: 2 }, model: { current: () => ({ provider: 'parent-provider', model: 'parent-model' }) }, session: parentSession, ctx: parentCtx } as unknown as Agent
 
   const agents = {
     async create(options: CreateAgentOptions): Promise<AgentHandle> {
-      if (options.parentAgent?.session.header.id !== options.meta?.parentSession) throw new Error('Proposal child must be owned by its session-lineage parent')
+      if (parent.session.header.id !== options.meta?.parentSession) throw new Error('Proposal child must be owned by its session-lineage parent')
       order.push('create')
       createOptions.push(options)
       childId.value = options.sessionId
@@ -112,7 +112,7 @@ function fixture(): HarnessFixture {
         },
         tools: {
           restrict(value: unknown) { restrictions.push(value); order.push('restrict'); return () => undefined },
-          setExecutor() { return () => undefined },
+          setRoot() { return () => undefined },
           register(tool: ToolDefinition) { childTools.set(tool.name, tool); order.push(`tool:${tool.name}`); return () => undefined },
           guard() { order.push('guard'); return () => undefined },
         },
@@ -216,9 +216,8 @@ describe('proposal-agent adapter', () => {
     expect(first).toEqual({ hypothesis: 'Change the hot path', intendedEdits: ['src/hot.ts'], implementationSummary: 'Reduced duplicate work', blockerClaim: null })
     expect(second).toEqual(first)
     expect(f.createOptions[0]?.sessionId).not.toBe(f.createOptions[1]?.sessionId)
-    expect(f.createOptions[0]?.parentAgent).toBe(f.parent)
     expect(f.createOptions[0]).toMatchObject({
-      meta: { cwd: '/tmp/proposal-worktree', parentSession: SessionId('parent-session'), origin: 'subagent', delegationDepth: 3, isSeeded: false, agentPreset: 'preset-generation-7' },
+      meta: { cwd: '/tmp/proposal-worktree', parentSession: SessionId('parent-session'), origin: 'subagent', delegationDepth: 3, agentPreset: 'preset-generation-7' },
       agentOptions: { provider: 'override-provider', model: 'override-model', maxTokens: 999, subagentDepth: 3 },
     })
     expect(f.createOptions[0]).not.toHaveProperty('seed')
@@ -256,7 +255,7 @@ describe('proposal-agent adapter', () => {
 
   it('requires an explicit provider/model route before Git capture or child creation', async () => {
     const f = fixture()
-    const parent = { ...f.parent, options: {} } as Agent
+    const parent = { ...f.parent, options: {}, model: { current: () => undefined } } as Agent
     const input = request(parent, vi.fn())
     const withoutRoute = { ...input, config: { maxHandoffChars: input.config.maxHandoffChars } }
     await expect(requestProposal(f.ctx, withoutRoute)).rejects.toEqual(expect.objectContaining<Partial<ProposalAgentError>>({ code: 'route-unavailable' }))
@@ -269,29 +268,41 @@ describe('proposal-agent adapter', () => {
     expect(f.createOptions).toHaveLength(0)
   })
 
+  it('compares Cordis roots when both contexts have one and fails closed when only one side does', async () => {
+    const f = fixture()
+    const root = {}
+    ;(f.ctx as unknown as Record<symbol, unknown>)[Context.root] = root
+    const sibling = Object.create(f.ctx) as Context
+    const foreignRoot = Object.assign(Object.create(f.ctx) as Context, { [Context.root]: {} })
+    const rootless = Object.assign(Object.create(f.ctx) as Context, { [Context.root]: undefined })
+    await expect(requestProposal(f.ctx, request({ ...f.parent, ctx: foreignRoot } as Agent, vi.fn()))).rejects.toMatchObject({ code: 'capability-unavailable' })
+    await expect(requestProposal(f.ctx, request({ ...f.parent, ctx: rootless } as Agent, vi.fn()))).rejects.toMatchObject({ code: 'capability-unavailable' })
+    expect(f.createOptions).toHaveLength(0)
+    await requestProposal(f.ctx, request({ ...f.parent, ctx: sibling } as Agent, vi.fn()))
+    expect(f.createOptions).toHaveLength(1)
+  })
+
   it('inherits the initiating route and omits optional maxTokens when neither layer supplies it', async () => {
     const f = fixture()
-    const parent = { ...f.parent, options: { provider: 'inherited-provider', model: 'inherited-model', subagentDepth: 2 } } as Agent
+    const parent = { ...f.parent, options: { provider: 'inherited-provider', model: 'inherited-model', subagentDepth: 2 }, model: { current: () => ({ provider: 'inherited-provider', model: 'inherited-model' }) } } as Agent
     const input = request(parent, vi.fn())
     await requestProposal(f.ctx, { ...input, config: { maxHandoffChars: input.config.maxHandoffChars } })
     expect(f.createOptions[0]).toMatchObject({ agentOptions: { provider: 'inherited-provider', model: 'inherited-model', subagentDepth: 3 } })
     expect(f.createOptions[0]?.agentOptions).not.toHaveProperty('maxTokens')
   })
 
-  it('inherits the latest request route and effort, not stale creation options, while retaining the creation token limit', async () => {
+  it('inherits the current model selection and effort, not stale creation options, while retaining the creation token limit', async () => {
     const f = fixture()
-    const parentSession = f.parent.session
-    vi.spyOn(parentSession, 'requestHeader').mockReturnValue({ config: { provider: 'latest-provider', model: 'latest-model', reasoningEffort: ReasoningEffortId('high') } })
-    const input = request(f.parent, vi.fn())
+    const parent = { ...f.parent, options: { ...f.parent.options, reasoningEffort: ReasoningEffortId('low') }, model: { current: () => ({ provider: 'latest-provider', model: 'latest-model', reasoningEffort: ReasoningEffortId('high') }) } } as Agent
+    const input = request(parent, vi.fn())
     await requestProposal(f.ctx, { ...input, config: { maxHandoffChars: input.config.maxHandoffChars } })
     expect(f.createOptions[0]?.agentOptions).toMatchObject({ provider: 'latest-provider', model: 'latest-model', reasoningEffort: 'high', maxTokens: 777, subagentDepth: 3 })
   })
 
-  it('clears inherited reasoning effort when the proposal overrides the latest request route', async () => {
+  it('clears inherited reasoning effort when the proposal overrides the current model selection', async () => {
     const f = fixture()
-    const parentSession = f.parent.session
-    vi.spyOn(parentSession, 'requestHeader').mockReturnValue({ config: { provider: 'latest-provider', model: 'latest-model', reasoningEffort: ReasoningEffortId('high') } })
-    await requestProposal(f.ctx, request(f.parent, vi.fn()))
+    const parent = { ...f.parent, model: { current: () => ({ provider: 'latest-provider', model: 'latest-model', reasoningEffort: ReasoningEffortId('high') }) } } as Agent
+    await requestProposal(f.ctx, request(parent, vi.fn()))
     expect(f.createOptions[0]?.agentOptions).toMatchObject({ provider: 'override-provider', model: 'override-model', maxTokens: 999, subagentDepth: 3 })
     expect(f.createOptions[0]?.agentOptions).not.toHaveProperty('reasoningEffort')
   })
