@@ -18,18 +18,26 @@ Goal: fix https://github.com/EveGoodEvening/dsh-autoresearch/issues/29#issuecomm
 5. Independent whole-change review converged.
 
 ## Plan
-- Diagnose (W1) — firm; unreviewed (single investigation).
-- Migration design — unknown-until(W1 report).
+- Diagnose (W1) — done; [diagnosis](issue-29-diagnosis.md).
+- Migration (W2) — firm; single slice per Proportionality (one implementer + independent whole-change REVIEW-LOOP; PLAN-REVIEW skipped). Adopt diagnosis §6 with D2–D6.
 
 ## Work items
 | Item | Kind | AC | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| W1 reproduce probe install failure; inventory 0.3.0-rc.3 API/peer changes | spike | 1 | active | |
+| W1 reproduce probe install failure; inventory 0.3.0-rc.3 API/peer changes | spike | 1 | done | [diagnosis](issue-29-diagnosis.md): `ERR_PNPM_NO_MATCHING_VERSION dsh-tool-executor-native@0.3.0-rc.3` (package retired → `dsh-tools/pipeline` `NativeToolRegistry` + `setRoot`) |
+| W2 migrate baseline to DSH 0.3.0-rc.3 / Cordis 4.2.1 | impl | 2,3,4 | active | |
+| W3 independent whole-change review | review | 5 | todo | |
 
 ## Decision log
 - D1: Work on existing user-created branch `compat/dsh-0.3.0-rc.3`; new ledger because no prior artifact covers #29.
+- D2: Move the supported baseline to `>=0.3.0-rc.3 <0.3.1-0` (engines.dsh + all DSH peers), Cordis `~4.2.1` family, exact rc.3 dev pins. Options: dual 0.2.2+0.3.0 range (infeasible: required Cordis ranges `~4.1` vs `~4.2.1` do not overlap, diagnosis §3) vs move. Earlier 0.3.0 prereleases untested, excluded. `legacyRuntimeOwner` removed with 0.2.x support.
+- D3: Node floor `^24.22.3 || >=26.13.1` (DSH 0.3.0-rc.3 requirement) in engines, workflows, READMEs.
+- D4: Overrides: drop harmful `zod@4.4.3` and dormant `undici@8.11.2`; keep OTel/MCP-client/fflate; low-severity audit must stay green, so assess exact-version overrides for upstream pins `tar@7.5.24` and `@modelcontextprotocol/server@2.2.0` (AGENTS audit lesson). tar 7→8 crosses a major: accept only if runtime evidence (dsh-upstream-skills usage + release smoke) shows no breakage; otherwise Replan.
+- D5: Agent root authority check keeps fail-closed fallback (missing `Context.root` on either side → identity comparison), per diagnosis §5.
+- D6: `working_directory` model tool removed upstream (v0.2.2-rc.3); keep effective-vs-original containment logic, redesign its test to move the directory via a Host operation.
 
 ## Findings and open questions
 
 ## Iteration log
+- I2: W1 done (root cause = retired package). Dispatch single W2 implementer (shared manifest/lock/src/tests → no parallel split). Rejected: parallel src/test workers (same files, shared lib build). Plan changes if tar override breaks runtime or audit cannot be satisfied.
 - I1: ledger + W1 spike (reproduce in scratch workspace outside checkout). Rejected: direct repin without diagnosis (install failure may be registry/peer, not API). Plan changes if failure is infrastructure-only (then AC2 may reduce to range/lock work).
