@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { redactConfiguredSecrets } from './evaluator-artifacts.js'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import {
   appendDelegatedPolicyOverrides,
   applyChildComposition,
@@ -250,16 +250,6 @@ function boundedHistoryEntry(entry: ProposalHistoryEntry): unknown {
   return { ordinal: entry.ordinal, experimentId: entry.experimentId, state: entry.state, ...(entry.candidateCommit === undefined ? {} : { candidateCommit: entry.candidateCommit }), ...(entry.metric === undefined ? {} : { metric: entry.metric }), ...(entry.decision === undefined ? {} : { decision: entry.decision }), ...(entry.failureCode === undefined ? {} : { failureCode: entry.failureCode }), untrustedClaims, hostFacts, artifacts: entry.artifacts }
 }
 
-/**
- * DSH 0.2.2-rc.1/rc.2 record runtime child ownership through
- * `CreateAgentOptions.parentAgent` (consumed by the registry's `isOwnedBy()`/`roots()`).
- * DSH 0.2.2-rc.3 removed that option and the ownership relation; its factory ignores
- * the extra key. Typed as `object` so the spread compiles against both API shapes.
- */
-function legacyRuntimeOwner(parent: Agent): object {
-  return { parentAgent: parent }
-}
-
 function resolvedRoute(request: ProposalAgentRequest, childDepth: number): AgentOptions {
   const requested: AgentOptions = {
     ...(request.config.provider === undefined ? {} : { provider: request.config.provider }),
@@ -289,15 +279,18 @@ function reportTool(execute: ToolDefinition['execute']): ToolDefinition {
 // in a prompt does not bind the child process or durable session to that worktree.
 /** Create, drive, drain, and dispose one isolated proposal child. */
 export async function requestProposal(ctx: Context, request: ProposalAgentRequest): Promise<ProposalAgentResult> {
-  const sameAuthority = request.parent.ctx.root === undefined || ctx.root === undefined
+  // A context without a Cordis root cannot prove shared authority by root, so it must be the same context.
+  const parentRoot = request.parent.ctx[Context.root]
+  const controllerRoot = ctx[Context.root]
+  const sameAuthority = parentRoot === undefined || controllerRoot === undefined
     ? request.parent.ctx === ctx
-    : request.parent.ctx.root === ctx.root
+    : parentRoot === controllerRoot
   if (!sameAuthority) throw fail('capability-unavailable', 'Proposal parent and controller must share one authoritative Context root')
   // These delegation inputs belong to this call even if the parent changes while Git is inspected.
   const childDepth = resolveChildDepth(request.parent, undefined)
   const delegatedPolicy = captureDelegatedPolicyOverrides(request.parent)
   const agentOptions = resolvedRoute(request, childDepth)
-  const meta = { ...childSessionMeta(request.parent, childDepth, false), cwd: request.workspace.worktree }
+  const meta = { ...childSessionMeta(request.parent, childDepth), cwd: request.workspace.worktree }
   const nonce = randomUUID()
   const sessionId = SessionId(randomUUID())
   const prompt = buildPrompt(request, nonce)
@@ -338,14 +331,13 @@ export async function requestProposal(ctx: Context, request: ProposalAgentReques
   try {
     handle = await ctx.agents.create({
       sessionId,
-      ...legacyRuntimeOwner(request.parent),
       meta,
       agentOptions,
       signal: request.signal,
       setup(childCtx, childAgent) {
         appendDelegatedPolicyOverrides(childAgent.session, delegatedPolicy)
         applyChildComposition(childCtx, request.parent, { toolFilter: { allow: PROPOSAL_INHERITED_TOOLS } })
-        childCtx.tools.setExecutor(new NativeToolExecutor(childCtx))
+        childCtx.tools.setRoot(new NativeToolRegistry('autoresearch.proposal'))
         childCtx.tools.register(reportTool(async (args, exec) => {
           reportCalls += 1
           if (reportCalls !== 1) {

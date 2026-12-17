@@ -57,7 +57,7 @@ interface EffectiveWorkingDirectory { ensure(agent: Agent, signal?: AbortSignal)
 
 /**
  * Resolve the calling Agent's effective directory: the working-directory service when the Host mounts it
- * (tracking `cd`-style changes and missing-directory recovery), otherwise the Session's original `cwd` when the Host
+ * (tracking Host directory moves and missing-directory recovery), otherwise the Session's original `cwd` when the Host
  * composes no such service. A registered but inactive service (for example during HMR) fails closed rather than
  * silently resolving targets against a directory the agent has left.
  */
@@ -69,8 +69,8 @@ export async function resolveCallerCwd(ctx: Context, parent: Agent, signal: Abor
 }
 
 /**
- * The effective directory selects the default and relative repository target. Because the model can change it without
- * approval, a changed directory is authorized only inside the immutable original workspace, and the effective directory
+ * The effective directory selects the default and relative repository target. Because Host operations can move it away
+ * from the original project, a changed directory is authorized only inside the immutable original workspace, and the effective directory
  * and target are checked against it before discovery. Inside an original repository, discovery is anchored at the
  * canonical original directory and must find that same repository, so nested repositories, `.git` files and linked worktrees are rejected exactly as an explicit target would be.
  * Inside an original non-repository directory, the discovered repository root and Git common dir must stay inside it.

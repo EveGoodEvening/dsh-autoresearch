@@ -36,7 +36,6 @@ async function owner(host: RealHarness, cwd = host.root, parent?: Agent) {
   return host.ctx.agents.create({
     sessionId: SessionId(`presentation-${crypto.randomUUID()}`),
     meta: { cwd, ...(parent ? { parentSession: parent.id } : {}) },
-    ...(parent ? { parentAgent: parent } : {}),
     agentOptions: { provider: 'autoresearch-test', model: 'bounded-model', maxTokens: 512 },
   })
 }

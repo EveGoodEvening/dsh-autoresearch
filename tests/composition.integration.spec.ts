@@ -164,11 +164,11 @@ describe('real Loader/profile production composition', () => {
   it('boots the shipped base profile keylessly with the opt-in stable autoresearch row and providers', async () => {
     const without = await composeHarness({ autoresearch: false })
     active.push(without)
-    expect(without.ctx.tools.schemas().map(tool => tool.name)).not.toContain('autoresearch')
+    expect(without.ctx.tools.getAll().map(tool => tool.name)).not.toContain('autoresearch')
 
     const harness = await composeHarness()
     active.push(harness)
-    expect(harness.ctx.tools.schemas().map(tool => tool.name)).toEqual(expect.arrayContaining(['autoresearch', 'job_output', 'job_list', 'job_kill']))
+    expect(harness.ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['autoresearch', 'job_output', 'job_list', 'job_kill']))
     expect(await assembledPrompt(harness.ctx)).toContain('Use autoresearch only when the direct human explicitly requests')
     expect(harness.ctx.llm.listProviders().map(provider => provider.id)).toContain('autoresearch-test')
   }, 30_000)
@@ -177,13 +177,13 @@ describe('real Loader/profile production composition', () => {
     const harness = await composeHarness({ standardPreset: true })
     active.push(harness)
     expect(harness.entries.find(entry => entry.id === 'tool-jobs')).toMatchObject({ disabled: true })
-    expect(harness.ctx.tools.schemas().map(tool => tool.name)).not.toEqual(expect.arrayContaining(['job_output', 'job_list', 'job_kill']))
+    expect(harness.ctx.tools.getAll().map(tool => tool.name)).not.toEqual(expect.arrayContaining(['job_output', 'job_list', 'job_kill']))
 
     const cwd = await repository(harness.root)
     const parent = await parentAgent(harness, cwd, 'web-standard', 'standard')
     const terminal = observeJobSettlement(harness.ctx, parent.agent.id)
     try {
-      expect(harness.ctx.tools.schemas(parent.agent).map(tool => tool.name)).toEqual(expect.arrayContaining(['autoresearch', 'job_output', 'job_list', 'job_kill']))
+      expect(harness.ctx.tools.getAll(parent.agent).map(tool => tool.name)).toEqual(expect.arrayContaining(['autoresearch', 'job_output', 'job_list', 'job_kill']))
       const started = await execute(harness, 'autoresearch', request(cwd), parent.agent)
       expect(started.isError).toBe(false)
       expect(started.value).toMatchObject({ kind: 'background', jobId: expect.stringMatching(/^autoresearch-/) })
@@ -244,26 +244,35 @@ describe('real Loader/profile production composition', () => {
     } finally { await parent.dispose() }
   }, 30_000)
 
-  it('follows the real working_directory tool inside the original workspace and rejects a model cd outside it', async () => {
+  it('follows the real effective working directory inside the original workspace and rejects directories or Git files outside it', async () => {
     const harness = await composeHarness(); active.push(harness)
     const ownerRoot = join(harness.root, 'owner'); const externalRoot = join(harness.root, 'external'); await mkdir(ownerRoot); await mkdir(externalRoot)
     const ownerRepository = await repository(ownerRoot)
     const externalRepository = await repository(externalRoot)
+    // A directory inside the original workspace whose `.git` file points at the external repository's metadata.
+    const gitFileDirectory = join(ownerRoot, 'gitfile'); await mkdir(gitFileDirectory)
+    await writeFile(join(gitFileDirectory, '.git'), `gitdir: ${join(externalRepository, '.git')}\n`)
     const parent = await parentAgent(harness, ownerRoot, 'effective-cwd')
     const terminal = observeJobSettlement(harness.ctx, parent.agent.id)
     const { repository: _repository, ...omitted } = request(ownerRepository)
+    // Only Host operations move a Session's directory; the model-facing working_directory tool no longer exists.
+    // dsh-working-directory is a transitive Host package, so its Context augmentation is described structurally.
+    const host: { workingDirectory: { get(session: unknown): string; set(agent: unknown, path: string): Promise<string> } } = harness.ctx as never
+    const { workingDirectory } = host
     try {
-      expect((await execute(harness, 'working_directory', { cd: externalRepository }, parent.agent)).isError).toBe(false)
-      expect((harness.ctx as unknown as { workingDirectory: { get(session: unknown): string } }).workingDirectory.get(parent.agent.session)).toBe(await realpath(externalRepository))
-      for (const mode of ['foreground', 'background'] as const) {
-        const escaped = await execute(harness, 'autoresearch', { ...omitted, mode }, parent.agent)
-        expect(escaped.isError).toBe(true)
-        expect(escaped.error).toMatchObject({ message: 'Effective working directory or repository is outside the Session original workspace' })
-        expect(harness.ctx.jobs.list(parent.agent.id)).toEqual([])
-        expect(persistedBackgroundJobIds(externalRepository)).toEqual([])
+      for (const escapedDirectory of [externalRepository, gitFileDirectory]) {
+        expect(await workingDirectory.set(parent.agent, escapedDirectory)).toBe(await realpath(escapedDirectory))
+        expect(workingDirectory.get(parent.agent.session)).toBe(await realpath(escapedDirectory))
+        for (const mode of ['foreground', 'background'] as const) {
+          const escaped = await execute(harness, 'autoresearch', { ...omitted, mode }, parent.agent)
+          expect(escaped.isError).toBe(true)
+          expect(escaped.error).toMatchObject({ message: 'Effective working directory or repository is outside the Session original workspace' })
+          expect(harness.ctx.jobs.list(parent.agent.id)).toEqual([])
+          expect(persistedBackgroundJobIds(externalRepository)).toEqual([])
+        }
       }
 
-      expect((await execute(harness, 'working_directory', { cd: ownerRepository }, parent.agent)).isError).toBe(false)
+      await workingDirectory.set(parent.agent, ownerRepository)
       expect(parent.agent.session.header.cwd).toBe(ownerRoot)
       const started = await execute(harness, 'autoresearch', omitted, parent.agent)
       expect(started.isError).toBe(false)
@@ -518,7 +527,7 @@ describe('real Loader/profile production composition', () => {
       expect(JSON.parse(stringProperty(output.value, 'text'))).toMatchObject({ status: 'cancelled' })
       releaseModel()
       expect(harness.ctx.agents.list().map(agent => agent.id)).toEqual([parent.agent.id])
-      expect(harness.ctx.tools.schemas().filter(tool => tool.name === 'autoresearch')).toHaveLength(1)
+      expect(harness.ctx.tools.getAll().filter(tool => tool.name === 'autoresearch')).toHaveLength(1)
       expect((await assembledPrompt(harness.ctx)).match(/Use autoresearch only/g)).toHaveLength(1)
     } finally {
       releaseModel()
@@ -653,7 +662,7 @@ describe('real Loader/profile production composition', () => {
       } finally { authority.close() }
       expect(harness.ctx.agents.list().map(agent => agent.id)).toEqual([parent.agent.id])
       expect(harness.ctx.jobs.list(parent.agent.id).every(job => !['running', 'stopping'].includes(job.status))).toBe(true)
-      expect(harness.ctx.tools.schemas().filter(tool => tool.name === 'autoresearch')).toHaveLength(1)
+      expect(harness.ctx.tools.getAll().filter(tool => tool.name === 'autoresearch')).toHaveLength(1)
       expect((await assembledPrompt(harness.ctx)).match(/Use autoresearch only/g)).toHaveLength(1)
       const { run_tag: _tag, evaluator_id: _evaluator, mode: _mode, ...stable } = args
       const resumed = await deadline.wait(execute(harness, 'autoresearch', { ...stable, resume_run_id: ready.runId, mode: 'foreground' }, parent.agent))

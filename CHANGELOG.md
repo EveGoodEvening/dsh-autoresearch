@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Move the supported Host baseline to DSH `0.3.0-rc.3` with scoped
+  `@deepseek-ai/cordis` `4.2.1`. Declare `>=0.3.0-rc.3 <0.3.1-0` for
+  `engines.dsh` and every DSH peer, with Cordis peers at `~4.2.1`. DSH `0.2.x`
+  is no longer supported.
+- Drop the retired `@deepseek-ai/dsh-tool-executor-native` peer; proposal
+  children now select the native tool registry from `@deepseek-ai/dsh-tools`.
+- Align the Cordis plugin family (`1.2.1`, Timer `1.3.1`) and Schemastery
+  `3.20.1`, and require Node.js `^24.22.3 || >=26.13.1` as DSH `0.3.0-rc.3`
+  does. CI runs Node.js `24.22.3`.
+- Proposal children inherit the parent's current model selection rather than
+  its last request header.
+
 ## v0.0.9
 
 - No code changes from v0.0.8.

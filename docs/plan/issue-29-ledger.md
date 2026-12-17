@@ -25,8 +25,8 @@ Goal: fix https://github.com/EveGoodEvening/dsh-autoresearch/issues/29#issuecomm
 | Item | Kind | AC | Status | Evidence |
 | --- | --- | --- | --- | --- |
 | W1 reproduce probe install failure; inventory 0.3.0-rc.3 API/peer changes | spike | 1 | done | [diagnosis](issue-29-diagnosis.md): `ERR_PNPM_NO_MATCHING_VERSION dsh-tool-executor-native@0.3.0-rc.3` (package retired → `dsh-tools/pipeline` `NativeToolRegistry` + `setRoot`) |
-| W2 migrate baseline to DSH 0.3.0-rc.3 / Cordis 4.2.1 | impl | 2,3,4 | active | |
-| W3 independent whole-change review | review | 5 | todo | |
+| W2 migrate baseline to DSH 0.3.0-rc.3 / Cordis 4.2.1 | impl | 2,3,4 | done | Worker: fresh install; peers clean; typecheck/build 0; full coverage 706 pass/10 skip 886 s; release:smoke ok 231 s (Web 401/303/200); probe on fresh latest (rc.3/4.2.1) install/peers/typecheck/build pass; audit only 22 tar findings (D7 blocker), MCP server override 2.3.0 added. Coordinator re-ran peers/typecheck/build green |
+| W3 independent whole-change review | review | 5 | active | |
 
 ## Decision log
 - D1: Work on existing user-created branch `compat/dsh-0.3.0-rc.3`; new ledger because no prior artifact covers #29.
@@ -36,8 +36,10 @@ Goal: fix https://github.com/EveGoodEvening/dsh-autoresearch/issues/29#issuecomm
 - D5: Agent root authority check keeps fail-closed fallback (missing `Context.root` on either side → identity comparison), per diagnosis §5.
 - D6: `working_directory` model tool removed upstream (v0.2.2-rc.3); keep effective-vs-original containment logic, redesign its test to move the directory via a Host operation.
 
+- D7 (refines D4): No tar override/patch. Evidence (W2 runtime probe): `dsh-upstream-skills@0.3.0-rc.3` lib/index.js:46 pipes into `tar.t({strict,onReadEntry})` and streams entries; tar 8.1.7 `list()` returns a Promise and throws "list needs input, or file and fs"; 7.5.24 is the last 7.x and all advisories are patched only `>=8.0.0`; every upstream-skills version through `0.3.0-rc.3` declares `tar ^7.5.22` (npm registry, 2026-12-17). Options: (a) patchedDependencies rewrite of upstream code + tar 8 override — rejected: unsupported mutation of a Host package beyond the exact-override policy, behavior risk in the real Web smoke, and no consumer effect; (b) raise audit level/ignore GHSAs — forbidden by AGENTS audit lesson; (c) record external blocker — chosen. AC4's audit sub-check is blocked on upstream (outside the repository) for tar only; all other findings must be cleared. Unblock: upstream-skills moves to tar `>=8.0.2`.
 ## Findings and open questions
 
 ## Iteration log
+- I3: W2 done → commit green checkpoint, start W3 review (2 lenses: correctness/security of src+tests, manifest/policy/docs accounting). Rejected: single reviewer (security-relevant root check + dependency policy). Replan if review finds design-level defect.
 - I2: W1 done (root cause = retired package). Dispatch single W2 implementer (shared manifest/lock/src/tests → no parallel split). Rejected: parallel src/test workers (same files, shared lib build). Plan changes if tar override breaks runtime or audit cannot be satisfied.
 - I1: ledger + W1 spike (reproduce in scratch workspace outside checkout). Rejected: direct repin without diagnosis (install failure may be registry/peer, not API). Plan changes if failure is infrastructure-only (then AC2 may reduce to range/lock work).

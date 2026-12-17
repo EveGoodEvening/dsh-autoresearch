@@ -16,6 +16,7 @@ overrides:
   # own ^1.9.1 api range. Not a security fix; remove once upstream aligns.
   '@opentelemetry/api@1.10.0': 1.9.1
   '@modelcontextprotocol/client@2.2.0': 2.3.0
+  # dsh-cua-mcp@0.3.0-rc.3 pins server 2.2.0 (GHSA-46jr-4wx8-v453, GHSA-jm63-cq47-j5jp,
+  # GHSA-rvq5-wwqv-78pq); 2.3.0 is the same-major patched release paired with the client override.
+  '@modelcontextprotocol/server@2.2.0': 2.3.0
   'fflate@0.8.2': 0.8.3
-  'undici@8.11.2': 8.12.2
-  'zod@4.4.3': 4.6.7
