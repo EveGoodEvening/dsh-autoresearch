@@ -1,6 +1,6 @@
 {
   "name": "dsh-autoresearch",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "description": "Unofficial third-party plugin for bounded metric-driven autoresearch in DeepSeek Harness",
   "keywords": [
     "autoresearch",
