@@ -217,6 +217,18 @@ describe('autoresearch production wiring', () => {
     expect(compiled).not.toContain('provenance')
   })
 
+  it.each(['foreground', 'background'] as const)('rejects a remote %s caller before local repository access', async mode => {
+    const test = harness()
+    const host = { kind: 'exec-host', id: 'remote', cwd: '/repo' }
+    const policy = { currentHost: () => host, allowedHosts: () => [host] }
+    const agent = { ...parent, ctx: { get: (name: string) => name === 'execHostPolicy' ? policy : undefined } }
+    await expect(test.tool.execute({ ...input, mode }, { agent, signal: new AbortController().signal } as never))
+      .rejects.toMatchObject({ code: 'capability-unavailable' })
+    expect(state.preflight).not.toHaveBeenCalled()
+    expect(state.controllers).toHaveLength(0)
+    expect(test.job).toBeUndefined()
+  })
+
   it('returns the canonical foreground controller result', async () => {
     const test = harness()
     const result = await test.tool.execute({ ...input, mode: 'foreground' }, execution())

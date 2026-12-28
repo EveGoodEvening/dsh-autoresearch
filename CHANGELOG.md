@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Require DSH `>=0.4.0-rc.1 <0.4.1-0` and scoped Cordis `~4.3.0`. DSH
+  `0.3.x` uses the previous child delegation API and is no longer supported.
+- Apply delegated permissions through the proposal child's context. When
+  execution hosts are configured, require the local machine to be selected
+  and allowed, and keep the child on the machine that owns the Git worktree.
+
+### Fixed
+
+- Align the DSH service family, Cordis plugins and Schemastery `3.21.0`
+  with the new Host. Register the proposal message source through
+  `@deepseek-ai/dsh-llm/types` ([#31](https://github.com/EveGoodEvening/dsh-autoresearch/issues/31)).
+
 ## v0.0.10
 
 ### Changed

@@ -59,7 +59,9 @@ interface HarnessFixture {
   readonly liveCount: () => number
 }
 
-function fixture(): HarnessFixture {
+type Host = { kind: 'local' } | { kind: 'exec-host', id: string, cwd: string }
+
+function fixture(hostPolicy?: { current: Host, allowed: Host[], setAllowedHosts: Mock }): HarnessFixture {
   const createOptions: CreateAgentOptions[] = []
   const childSessions: Array<{ append: Mock }> = []
   const childTools = new Map<string, ToolDefinition>()
@@ -81,6 +83,10 @@ function fixture(): HarnessFixture {
   }
   const parentCtx = {
     get(name: string) {
+      if (name === 'execHostPolicy' && hostPolicy) return {
+        currentHost: () => hostPolicy.current,
+        allowedHosts: () => hostPolicy.allowed,
+      }
       if (name === 'agentPresets') return { composedPreset: () => 'preset-generation-7' }
       if (name === 'sandboxPolicy') return { overrideOf: () => 'workspace-write' }
       if (name === 'approval') return {}
@@ -107,6 +113,7 @@ function fixture(): HarnessFixture {
       const childCtx = {
         // The setup context carries the causal parent; the unpublished child is its second argument.
         get(name: string) {
+          if (name === 'execHostPolicy' && hostPolicy) return { setAllowedHosts: hostPolicy.setAllowedHosts }
           if (name === 'agentPresets') return { composeFrom: vi.fn(() => order.push('preset')) }
           return undefined
         },
@@ -207,6 +214,36 @@ function request(parent: Agent, persistTrustedGitConfig: ProposalAgentRequest['p
 }
 
 describe('proposal-agent adapter', () => {
+  const local = { kind: 'local' } as const
+  const remote = { kind: 'exec-host', id: 'other', cwd: '/tmp/proposal-worktree' } as const
+
+  it('applies the local worktree policy through the unpublished child context', async () => {
+    const setAllowedHosts = vi.fn()
+    const f = fixture({ current: local, allowed: [remote, local], setAllowedHosts })
+    await requestProposal(f.ctx, request(f.parent, vi.fn()))
+    expect(setAllowedHosts).toHaveBeenCalledExactlyOnceWith(f.childSessions[0], [local])
+    expect(f.childSessions[0]?.append).toHaveBeenCalledWith('approval/policy', { policy: 'never', source: 'delegation' })
+  })
+
+  it('does not treat a reloading execution host policy as a Host without that service', async () => {
+    const f = fixture()
+    const get = f.ctx.get.bind(f.ctx)
+    f.ctx.get = ((name: string, strict = true) => name === 'execHostPolicy' && !strict ? {} : get(name)) as Context['get']
+    await expect(requestProposal(f.ctx, request(f.parent, vi.fn()))).rejects.toThrow('execution host policy is not active')
+    expect(f.createOptions).toHaveLength(0)
+  })
+
+  it.each([
+    { current: remote, allowed: [local, remote] },
+    { current: local, allowed: [remote] },
+  ])('refuses to create a proposal without a selected, authorized local host ($current.kind)', async ({ current, allowed }) => {
+    const f = fixture({ current, allowed, setAllowedHosts: vi.fn() })
+    const persist = vi.fn()
+    await expect(requestProposal(f.ctx, request(f.parent, persist))).rejects.toMatchObject({ code: 'capability-unavailable' })
+    expect(persist).not.toHaveBeenCalled()
+    expect(f.createOptions).toHaveLength(0)
+  })
+
   it('creates a fresh isolated child, composes the restricted native scope, captures one report, and disposes before returning', async () => {
     const f = fixture()
     const persist = vi.fn(() => f.order.push('persist'))

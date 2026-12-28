@@ -3,6 +3,7 @@ import { redactConfiguredSecrets } from './evaluator-artifacts.js'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import {
@@ -12,6 +13,7 @@ import {
   childSessionMeta,
   resolveChildAgentOptions,
   resolveChildDepth,
+  type DelegatedPolicyOverrides,
 } from '@deepseek-ai/dsh-subagent'
 import type { JobView } from '@deepseek-ai/dsh-jobs'
 import { validateJsonSchemaValue, type JsonSchemaNode, type ToolDefinition, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
@@ -26,7 +28,7 @@ import type {
   RunId,
 } from './types.js'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'autoresearch-proposal': { kind: 'autoresearch-proposal' }
   }
@@ -261,6 +263,21 @@ function resolvedRoute(request: ProposalAgentRequest, childDepth: number): Agent
   return options
 }
 
+// A proposal edits the controller's local Git worktree. A remote directory
+// with the same spelling does not identify that worktree.
+export function captureLocalPolicy(parent: Agent): DelegatedPolicyOverrides {
+  const policy = captureDelegatedPolicyOverrides(parent)
+  if (!policy.execHosts) {
+    if (parent.ctx.get('execHostPolicy', false) !== undefined) throw fail('capability-unavailable', 'The execution host policy is not active')
+    return policy
+  }
+  const local = policy.execHosts.hosts.find(host => host.kind === 'local')
+  if (!local || policy.execHosts.host !== null) {
+    throw fail('capability-unavailable', 'Autoresearch requires the local execution host to be allowed and selected')
+  }
+  return { ...policy, execHosts: { hosts: [local], host: null } }
+}
+
 function reportTool(execute: ToolDefinition['execute']): ToolDefinition {
   return {
     name: PROPOSAL_REPORT_TOOL,
@@ -288,7 +305,7 @@ export async function requestProposal(ctx: Context, request: ProposalAgentReques
   if (!sameAuthority) throw fail('capability-unavailable', 'Proposal parent and controller must share one authoritative Context root')
   // These delegation inputs belong to this call even if the parent changes while Git is inspected.
   const childDepth = resolveChildDepth(request.parent, undefined)
-  const delegatedPolicy = captureDelegatedPolicyOverrides(request.parent)
+  const delegatedPolicy = captureLocalPolicy(request.parent)
   const agentOptions = resolvedRoute(request, childDepth)
   const meta = { ...childSessionMeta(request.parent, childDepth), cwd: request.workspace.worktree }
   const nonce = randomUUID()
@@ -335,7 +352,7 @@ export async function requestProposal(ctx: Context, request: ProposalAgentReques
       agentOptions,
       signal: request.signal,
       setup(childCtx, childAgent) {
-        appendDelegatedPolicyOverrides(childAgent.session, delegatedPolicy)
+        appendDelegatedPolicyOverrides(childCtx, childAgent.session, delegatedPolicy)
         applyChildComposition(childCtx, request.parent, { toolFilter: { allow: PROPOSAL_INHERITED_TOOLS } })
         childCtx.tools.setRoot(new NativeToolRegistry('autoresearch.proposal'))
         childCtx.tools.register(reportTool(async (args, exec) => {

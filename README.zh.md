@@ -12,11 +12,11 @@
 
 | 组件 | 支持版本 | 已测试版本 |
 | --- | --- | --- |
-| DSH CLI（`@deepseek-ai/dsh`）及 DSH 服务对等依赖 | **`>=0.3.0-rc.3 <0.3.1-0`**（`engines.dsh` 及对等依赖） | `0.3.0-rc.3` |
-| Cordis（`@deepseek-ai/cordis`） | **`~4.2.1`** | `4.2.1` |
+| DSH CLI（`@deepseek-ai/dsh`）及 DSH 服务对等依赖 | **`>=0.4.0-rc.1 <0.4.1-0`**（`engines.dsh` 及对等依赖） | `0.4.0-rc.1` |
+| Cordis（`@deepseek-ai/cordis`） | **`~4.3.0`** | `4.3.0` |
 | Node.js | `^24.22.3 \|\| >=26.13.1` | `24.22.3` |
 
-上述已测试组合已于 **2026-12-17** 验证，并通过了打包后独立安装及 Web profile 的冒烟测试。请使用**带作用域的 Cordis 分支**，而不是无作用域的 `cordis`。不再支持 DSH `0.2.x` 及更早的 `0.3.0` 预发布版本；`0.3.1` 预发布版本不在声明的支持范围内。每日的[上游兼容性检查](https://github.com/EveGoodEvening/dsh-autoresearch/blob/master/.github/workflows/compatibility.yml)不会自动扩大上述支持范围。
+打包后的插件已于 **2026-12-28** 通过独立安装和 Web profile 测试。请使用与 DSH 版本匹配的**带作用域的 Cordis 分支**。DSH `0.3.x` 使用旧版委派接口，已不再受支持。每日的[上游兼容性检查](https://github.com/EveGoodEvening/dsh-autoresearch/blob/master/.github/workflows/compatibility.yml)会测试最新的 DSH 和 Cordis 版本，不会自动扩大上述支持范围。
 
 Node.js 的最低安全版本要求涵盖了 2026 年 10 月的 TLS/Brotli 修复和 [eMudhra CA 修复措施](https://emudhra.we-have-a-problem.com/)。请及时为宿主运行时及其操作系统的 CA 证书库安装补丁；插件的锁文件无法更新这两者。依赖审计包括开发依赖和可选依赖，并在发现 **low（低危）** 及以上级别问题时失败，而不是隐藏低危问题。
 
@@ -29,7 +29,7 @@ dsh --profile <name> --dump-config
 
 配置输出应包含 `id: autoresearch` 和 `name: dsh-autoresearch`。请使用 `dsh plugin` 激活插件包，而不是仅运行 `pnpm add`。
 
-宿主需要 `agents`、`jobs`、`subprocess`、`systemPrompt` 和 `tools` 服务。后台运行还要求调用工具的智能体具备 `dsh-tool-jobs`；Web 的 `standard` 预设及 base/headless 组合均提供它。
+宿主需要 `agents`、`jobs`、`subprocess`、`systemPrompt` 和 `tools` 服务。后台运行还要求调用工具的智能体具备 `dsh-tool-jobs`。Web 的 `standard` 预设及 base/headless 组合均提供它。若宿主配置了执行主机，请允许并选中本机，以便提案智能体在本地 Git 工作树中编辑文件。
 
 ## 使用
 

@@ -12,11 +12,11 @@ The `autoresearch` tool measures a baseline, lets an agent edit allowed files in
 
 | Component | Supported | Tested |
 | --- | --- | --- |
-| DSH CLI (`@deepseek-ai/dsh`) and DSH service peers | **`>=0.3.0-rc.3 <0.3.1-0`** (`engines.dsh` and peers) | `0.3.0-rc.3` |
-| Cordis (`@deepseek-ai/cordis`) | **`~4.2.1`** | `4.2.1` |
+| DSH CLI (`@deepseek-ai/dsh`) and DSH service peers | **`>=0.4.0-rc.1 <0.4.1-0`** (`engines.dsh` and peers) | `0.4.0-rc.1` |
+| Cordis (`@deepseek-ai/cordis`) | **`~4.3.0`** | `4.3.0` |
 | Node.js | `^24.22.3 \|\| >=26.13.1` | `24.22.3` |
 
-Tested pairing and packed-consumer/Web-profile smoke verified on **2026-12-17**. Use the **scoped Cordis fork**, not unscoped `cordis`. DSH `0.2.x` and earlier `0.3.0` prereleases are no longer supported; `0.3.1` prereleases are outside the declared range. Daily [upstream compatibility checks](https://github.com/EveGoodEvening/dsh-autoresearch/blob/master/.github/workflows/compatibility.yml) do not automatically expand these ranges.
+The packed plugin passed independent installation and Web profile tests on **2026-12-28**. Use the **scoped Cordis fork** that matches your DSH installation. DSH `0.3.x` uses an older delegation API and is no longer supported. Daily [upstream compatibility checks](https://github.com/EveGoodEvening/dsh-autoresearch/blob/master/.github/workflows/compatibility.yml) test the latest DSH and Cordis releases without automatically expanding the supported ranges.
 
 The Node.js security floors include the October 2026 TLS/Brotli fixes and
 [eMudhra CA remediation](https://emudhra.we-have-a-problem.com/). Keep the Host
@@ -33,7 +33,7 @@ dsh --profile <name> --dump-config
 
 The dump should contain `id: autoresearch` and `name: dsh-autoresearch`. Use `dsh plugin`, not plain `pnpm add`, to activate the bundle.
 
-The Host needs `agents`, `jobs`, `subprocess`, `systemPrompt`, and `tools`. Background runs also need `dsh-tool-jobs` in the calling Agent; the Web `standard` preset and base/headless compositions provide it.
+The Host needs `agents`, `jobs`, `subprocess`, `systemPrompt`, and `tools`. Background runs also need `dsh-tool-jobs` in the calling Agent. The Web `standard` preset and base/headless compositions provide it. If the Host configures execution hosts, allow and select the local machine. Proposals edit the local Git worktree.
 
 ## Use
 
